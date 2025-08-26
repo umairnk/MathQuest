@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Math Quest</title>
+
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="favicon.png">
+
+<style>
+  body {
+    font-family: Arial, sans-serif;
+    margin:0;
+    padding:0;
+    background: #f0f8ff;
+    text-align:center;
+  }
+  #root { width:95%; max-width:600px; margin:auto; padding:20px; }
+  h1 { font-size:2.5em; color:#2c3e50; }
+  h2 { font-size:2em; color:#34495e; }
+  button {
+    padding:12px 20px; margin:5px; font-size:1.5em;
+    border-radius:12px; cursor:pointer; border:none; background:#7e57c2; color:white;
+  }
+  button:hover { opacity:0.9; }
+  button.selected { background:#4a148c; }
+  .question { font-size:2em; margin:20px 0; font-weight:bold; color:#1a237e; }
+  .num-pad { display:flex; flex-wrap:wrap; justify-content:center; margin:10px 0; }
+  .num-pad button { width:60px; height:60px; margin:5px; font-size:1.5em; }
+  .bar-container { width:90%; background:#ddd; border-radius:20px; margin:5px auto; height:20px; }
+  .bar { height:100%; border-radius:20px; text-align:right; padding-right:5px; color:white; font-weight:bold; }
+  input { padding:12px; font-size:1.5em; border-radius:8px; margin:10px; text-align:center; width:80%; max-width:300px; }
+  .category-box { border:2px solid #ccc; border-radius:12px; padding:15px; margin:15px 0; }
+
+  /* Start button style */
+  .start-btn {
+    background-color: red !important;
+    width:200px;
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script>
+(function(){
+const root = document.getElementById('root');
+
+const OPERATIONS = ["Addition","Subtraction","Multiplication","Division"];
+const DIFFICULTIES = ["Easy","Medium","Hard"];
+
+let profiles = JSON.parse(localStorage.getItem("profiles")||"[]");
+let stats = JSON.parse(localStorage.getItem("stats")||"{}");
+
+let currentProfile=null;
+let stage="profiles";
+let difficulty=null;
+let operation=null;
+let question=null;
+let sessionStats={correct:0,total:0};
+let userAnswer="";
+
+function saveProfiles(){ localStorage.setItem("profiles",JSON.stringify(profiles)); }
+function saveStats(){ localStorage.setItem("stats",JSON.stringify(stats)); }
+
+function render(){
+  root.innerHTML="";
+  if(stage==="profiles"){
+    const h1 = document.createElement("h1"); h1.textContent="Select Profile"; root.appendChild(h1);
+    profiles.forEach(p=>{
+      const b=document.createElement("button"); b.textContent=p;
+      b.onclick=()=>{currentProfile=p; stage="menu"; render();}
+      root.appendChild(b);
+    });
+    const input=document.createElement("input"); input.placeholder="Enter name"; input.id="newName"; root.appendChild(input);
+    const addBtn=document.createElement("button"); addBtn.textContent="Add Profile";
+    addBtn.onclick=()=>{
+      const val=input.value.trim(); if(!val) return;
+      if(!profiles.includes(val)) profiles.push(val);
+      saveProfiles(); currentProfile=val; stage="menu"; render();
+    }
+    root.appendChild(addBtn);
+    return;
+  }
+
+  if(stage==="menu"){
+    const h1 = document.createElement("h1"); h1.textContent=`Welcome, ${currentProfile}`; root.appendChild(h1);
+
+    const h2diff=document.createElement("h2"); h2diff.textContent="Select Difficulty"; root.appendChild(h2diff);
+    DIFFICULTIES.forEach(d=>{
+      const b=document.createElement("button"); b.textContent=d;
+      if(difficulty===d)b.classList.add("selected");
+      b.onclick=()=>{difficulty=d; render();}
+      root.appendChild(b);
+    });
+
+    const h2op=document.createElement("h2"); h2op.textContent="Select Operation"; root.appendChild(h2op);
+    OPERATIONS.forEach(o=>{
+      const b=document.createElement("button"); b.textContent=o;
+      if(operation===o)b.classList.add("selected");
+      b.onclick=()=>{operation=o; render();}
+      root.appendChild(b);
+    });
+
+    const startBtn=document.createElement("button"); startBtn.textContent="START"; startBtn.className="start-btn";
+    startBtn.onclick=()=>{
+      if(difficulty && operation){ stage="game"; sessionStats={correct:0,total:0}; generateQuestion(); render(); }
+    }
+    root.appendChild(document.createElement("br"));
+    root.appendChild(document.createElement("br"));
+    root.appendChild(startBtn);
+
+    root.appendChild(document.createElement("br"));
+    root.appendChild(document.createElement("br"));
+    const backBtn=document.createElement("button"); backBtn.textContent="🔙 Back to Profiles";
+    backBtn.onclick=()=>{stage="profiles"; render();};
+    root.appendChild(backBtn);
+
+    const statsBtn=document.createElement("button"); statsBtn.textContent="📊 View Statistics";
+    statsBtn.onclick=()=>{stage="stats"; render();};
+    root.appendChild(document.createElement("br"));
+    root.appendChild(document.createElement("br"));
+    root.appendChild(statsBtn);
+    return;
+  }
+
+  if(stage==="game"){
+    const h2=document.createElement("h2"); h2.textContent=`${operation} (${difficulty})`; root.appendChild(h2);
+    const qdiv=document.createElement("div"); qdiv.className="question"; qdiv.textContent=question.text; root.appendChild(qdiv);
+    const sess=document.createElement("div"); sess.textContent=`Session: ${sessionStats.correct} / ${sessionStats.total} correct`; root.appendChild(sess);
+
+    const input=document.createElement("input"); input.type="text"; input.value=userAnswer; input.id="answerField";
+    input.oninput = ()=>{ userAnswer=input.value; };
+    root.appendChild(input);
+
+    const numpad=document.createElement("div"); numpad.className="num-pad";
+    [1,2,3,4,5,6,7,8,9,0].forEach(n=>{
+      const b=document.createElement("button"); b.textContent=n;
+      b.onclick=()=>{ userAnswer+=n; input.value=userAnswer; };
+      numpad.appendChild(b);
+    });
+    root.appendChild(numpad);
+
+    const submitBtn=document.createElement("button"); submitBtn.textContent="Submit Answer";
+    submitBtn.onclick=()=>{ checkAnswer(); };
+    root.appendChild(submitBtn);
+
+    const backBtn=document.createElement("button"); backBtn.textContent="🔙 Back to Menu";
+    backBtn.onclick=()=>{stage="menu"; render();}
+    root.appendChild(backBtn);
+    return;
+  }
+
+  if(stage==="stats"){
+    const h1=document.createElement("h1"); h1.textContent=`📊 Statistics for ${currentProfile}`; root.appendChild(h1);
+    const userStats=stats[currentProfile]||{};
+    OPERATIONS.forEach(op=>{
+      const box=document.createElement("div"); box.className="category-box";
+      const h3=document.createElement("h3"); h3.textContent=op; box.appendChild(h3);
+
+      DIFFICULTIES.forEach(diff=>{
+        const s=((userStats[op]||{})[diff])||{correct:0,total:0};
+        const perc=s.total>0?Math.round(s.correct/s.total*100):0;
+        let color="red"; if(perc>90)color="green"; else if(perc>75)color="blue"; else if(perc>40)color="orange";
+
+        const p=document.createElement("p"); p.textContent=`${diff}: ${s.correct}/${s.total}`; box.appendChild(p);
+        const barCont=document.createElement("div"); barCont.className="bar-container";
+        const bar=document.createElement("div"); bar.className="bar"; bar.style.width=perc+"%"; bar.style.backgroundColor=color;
+        bar.textContent=perc+"%";
+        barCont.appendChild(bar);
+        box.appendChild(barCont);
+      });
+
+      const overall=document.createElement("p");
+      let c=0,t=0; DIFFICULTIES.forEach(d=>{const s=((userStats[op]||{})[d])||{correct:0,total:0}; c+=s.correct; t+=s.total;});
+      overall.textContent="Overall: "+c+"/"+t;
+      box.appendChild(overall);
+
+      root.appendChild(box);
+    });
+
+    const resetBtn=document.createElement("button"); resetBtn.textContent="Reset Statistics";
+    resetBtn.onclick=()=>{
+      const code=prompt("Enter reset code:");
+      if(code==="1234"){ stats[currentProfile]={}; sessionStats={correct:0,total:0}; saveStats(); render();}
+      else alert("Wrong code!");
+    }
+    root.appendChild(resetBtn);
+
+    root.appendChild(document.createElement("br"));
+    root.appendChild(document.createElement("br"));
+    const backBtn=document.createElement("button"); backBtn.textContent="🔙 Back to Menu";
+    backBtn.onclick=()=>{stage="menu"; render();};
+    root.appendChild(backBtn);
+
+    return;
+  }
+}
+
+function generateQuestion(){
+  let a,b,text,answer;
+  const max = difficulty==="Easy"?10:difficulty==="Medium"?50:100;
+  a=Math.floor(Math.random()*max)+1;
+  b=Math.floor(Math.random()*max)+1;
+  if(operation==="Addition"){text=`${a} + ${b}`; answer=a+b;}
+  if(operation==="Subtraction"){if(a<b)[a,b]=[b,a]; text=`${a} - ${b}`; answer=a-b;}
+  if(operation==="Multiplication"){text=`${a} × ${b}`; answer=a*b;}
+  if(operation==="Division"){answer=Math.floor(a/b); a=answer*b; text=`${a} ÷ ${b}`;}
+  question={text,answer};
+  userAnswer="";
+  render();
+}
+
+function checkAnswer(){
+  let ua=parseInt(userAnswer);
+  if(ua===question.answer){
+    alert("🎉 Correct!");
+    updateStats(true);
+  } else {
+    alert(`❌ Wrong! Correct answer: ${question.answer}`);
+    updateStats(false);
+  }
+  generateQuestion();
+}
+
+function updateStats(correct){
+  if(!stats[currentProfile]) stats[currentProfile]={};
+  if(!stats[currentProfile][operation]) stats[currentProfile][operation]={};
+  if(!stats[currentProfile][operation][difficulty]) stats[currentProfile][operation][difficulty]={correct:0,total:0};
+  const s=stats[currentProfile][operation][difficulty];
+  s.total++; if(correct)s.correct++;
+  saveStats();
+  sessionStats.total++; if(correct)sessionStats.correct++;
+}
+
+render();
+})();
+</script>
+</body>
+</html>
